@@ -1,13 +1,15 @@
 package com.example.mvvmdrills
 
+
+import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -16,83 +18,128 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-
-data class Joke(val setup:String, val punchline:String)
-class JokeViewModel :ViewModel(){
-    private val jokes = listOf(
-        Joke("Why don't eggs tell jokes?", punchline = ("Because they'd crack each other up.")),
-        Joke("Why did the computer go to the doctor?", punchline = ("Because it had a virus.")),
-        Joke("Why can't your nose be 12 inches long?", punchline = ("Because then it would be a foot"))
-    )
-    private var index by mutableIntStateOf(0)
-    val joke:Joke get() = jokes[index]
-    val jokeNumber:Int get() = index + 1
-    val totalJokes = jokes.size
-
-    var showPunchline by mutableStateOf(false)
-        private set
+import com.google.gson.annotations.SerializedName
+import kotlinx.coroutines.launch
+import retrofit2.HttpException
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
+import retrofit2.http.GET
+import java.io.IOException
 
 
-    fun revealPunchline(){
-        showPunchline = true
+
+
+data class Joke(val setup: String, @SerializedName("delivery") val punchline: String )
+
+
+
+interface JokeApi{
+    @GET("joke/Programming?type=twopart&safe-mode")
+    suspend fun getRandomJoke():Joke
+}
+object RetrofitInstance {
+    val api: JokeApi = Retrofit.Builder()
+        .baseUrl("https://v2.jokeapi.dev/")
+        .addConverterFactory(GsonConverterFactory.create())
+        .build()
+        .create(JokeApi::class.java)
+}
+
+sealed interface JokeUiState{
+    data object Loading: JokeUiState
+    data class Success(val joke:Joke,val showPunchLine: Boolean = false): JokeUiState
+    data class Error(val message: String):JokeUiState
+}
+class  JokeRepository{
+    suspend fun getRandomJoke():Joke = RetrofitInstance.api.getRandomJoke()
+
+}
+class JokeViewModel: ViewModel(){
+    private val repository = JokeRepository()
+   var uiState by mutableStateOf<JokeUiState>(JokeUiState.Loading)
+       private set
+
+
+    init{
+        loadJoke()
     }
-    fun nextJoke(){
-        index =(index+1)%jokes.size
-        showPunchline = false
-    }
-    fun previousJoke(){
-        index =(index -1).mod(jokes.size)
-        showPunchline = false
-    }
-    fun reset(){
-        index = 0
-        showPunchline = false
-    }
+    fun revealPunchLine(){
+        val current = uiState
+        if(current is JokeUiState.Success) {
+            uiState = current.copy(showPunchLine = true)
 
+
+        }
+    }
+    fun nextJoke() =loadJoke()
+
+
+    private fun loadJoke(){
+        viewModelScope.launch {
+            uiState = JokeUiState.Loading
+            uiState =try {
+                JokeUiState.Success(repository.getRandomJoke())
+
+            }catch (e: IOException){
+                Log.e("JokeViewModel", "Network Failure",e)
+                JokeUiState.Error("No  Internet Connection. Connect to a Wifi and Try again.")
+
+            } catch (e: HttpException) {
+            Log.e("JokeViewModel", "HTTP ${e.code()}", e)
+            JokeUiState.Error("Oops. Server down,  it's not your fault")
+        }
+
+            
+        }
+    }
 
 }
 @Composable
 fun JokeScreen(viewModel: JokeViewModel= viewModel()){
     JokeContent(
-        joke = viewModel.joke,
-        jokeNumber = viewModel.jokeNumber,
-        totalJokes = viewModel.totalJokes,
-        showPunchline = viewModel.showPunchline,
-        onRevealPunchlineClick = {viewModel.revealPunchline()},
-        onNextJokeClick ={viewModel.nextJoke()},
-        onPreviousJokeClick = {viewModel.previousJoke()},
-        onResetClick = {viewModel.reset()}
+        uiState = viewModel.uiState,
+        onRevealClick = {viewModel.revealPunchLine()},
+        onNextClick  = {viewModel.nextJoke()},
     )
-
 }
 @Composable
-fun JokeContent(joke:Joke,jokeNumber:Int,totalJokes:Int,showPunchline:Boolean,onRevealPunchlineClick:()->Unit,onNextJokeClick:()->Unit, onPreviousJokeClick:()-> Unit,onResetClick:()-> Unit){
-    Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)){
-        Text(text = joke.setup, fontSize =20.sp)
-        Text(text = "Joke $jokeNumber of $totalJokes", color = Color.Red)
-        if (showPunchline)
-            Text(text = joke.punchline, color = Color.Blue)
-        Button(onClick= onRevealPunchlineClick){Text("Reveal", color = Color.Magenta) }
-        Button(onClick = onNextJokeClick){Text("Next", color = Color.Magenta)}
-        Button(onClick = onPreviousJokeClick){Text("Previous", color = Color.Magenta)}
-        Button(onClick=onResetClick){Text("Reset", color = Color.Magenta)}
+fun JokeContent(uiState: JokeUiState,onRevealClick:()-> Unit,onNextClick:()-> Unit){
+    Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)){
+       when (uiState){
+           is JokeUiState.Loading -> CircularProgressIndicator()
+           is JokeUiState.Success->{
+               Text(text = uiState.joke.setup, fontSize = 30.sp, color = Color.Red)
+               if (uiState.showPunchLine){
+                   Text(text = uiState.joke.punchline, color = Color.Blue, fontSize = 20.sp)
+               }
+               Button(onClick = onRevealClick) {Text("Reveal") }
+               Button(onClick = onNextClick) {Text("Next") }
+           }
+           is JokeUiState.Error->{
+               Text(text = uiState.message, color = Color.Red,fontSize = 20.sp)
+               Button(onClick = onNextClick) {Text("Try again") }
+
+
+           }
+
+
+
+       }
+
+
 
     }
 }
-
-@Preview(showBackground = true)
+@Preview
 @Composable
 fun JokeContentPreview(){
-    JokeContent(joke =Joke("Why don't eggs tell jokes?", "Because they'd crack each other up."),
-        jokeNumber = 1,
-        totalJokes = 3,
-        showPunchline = true,
-        onRevealPunchlineClick = {},
-        onNextJokeClick = {},
-        onPreviousJokeClick = {},
-        onResetClick = {}
+    JokeContent(
+        uiState = JokeUiState.Success(Joke("Why did the bicycle fall over?","It was two-tired.")),
+        onRevealClick = {},
+        onNextClick = {}
+
+
     )
 }
-
-

@@ -64,14 +64,18 @@ fun NumberScreen(viewModel: NumberViewModel= viewModel()){
 @Composable
 fun NumberContent(number:Int?,nCount:Int,isLoading: Boolean,onRefresh:()-> Unit,){
     Column(modifier= Modifier.padding(20.dp)) {
-        if (number != null)
-        Text(text = "Number: $number")
-        Text(text = "Loaded  $nCount times")
+        if (number != null){
+            Text(text = "Number: $number")
+            Text(text = "Loaded  $nCount times")
+        }
+
         if (isLoading){
             CircularProgressIndicator()
 
-        } else
+        } else{
             Button(onClick = onRefresh){Text("Refresh")}
+        }
+
 
 
 

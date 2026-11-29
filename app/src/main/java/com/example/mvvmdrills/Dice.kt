@@ -8,7 +8,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -18,80 +17,76 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.IOException
+import kotlin.random.Random
 
 
-class  DiceRepository{
-    suspend fun getDieValue():Int{
-        delay(1000)
-        return (1..6).random()
-
-    }
+sealed interface  DiceUiState{
+    data object Loading: DiceUiState
+    data class Success(val dieValue: Int): DiceUiState
+    data class  Error(val message: String): DiceUiState
 }
 
-
-
-class DiceViewModel : ViewModel() {
+class DiceRepository{
+    suspend fun  getDieValue(): Int{
+        delay(1000)
+        if(Random.nextInt(7)==0) throw IOException("No avalible die")
+        return (1..6).random()
+    }
+}
+class DiceViewModel: ViewModel(){
     private val repository = DiceRepository()
-    var dieValue by mutableIntStateOf(1)
+    var uiState by mutableStateOf<DiceUiState>(DiceUiState.Success(1))
         private set
-    var rollCount by mutableIntStateOf(0)
+    var rollCount by mutableStateOf(0)
         private set
-    var isLoading by mutableStateOf(false)
-        private set
-
 
     fun reset(){
-        dieValue = 1
+        uiState = DiceUiState.Success(1)
         rollCount = 0
+
     }
+    fun roll(){
+        viewModelScope.launch{
+            uiState = DiceUiState.Loading
+            uiState = try {
+                val value =  repository.getDieValue()
+                rollCount++
+                DiceUiState.Success(value)
+            }catch (e: IOException){
+                DiceUiState.Error("Roll failed.Try again")
+            }
 
-
-     fun roll(){
-        viewModelScope.launch {
-            isLoading = true
-            dieValue = repository.getDieValue()
-            rollCount++
-            isLoading =false
-    }
-
-
-
+        }
     }
 }
 
 @Composable
-fun DiceScreen(viewModel: DiceViewModel = viewModel()) {
+fun DiceScreen(viewmModel: DiceViewModel = viewModel()){
     DiceContent(
-        dieValue = viewModel.dieValue,
-        isLoading = viewModel.isLoading,
-        rollCount = viewModel.rollCount,
-        onRollClick = { viewModel.roll() },
-        onResetClick = { viewModel.reset() }
+        uiState = viewmModel.uiState,
+        rollCount = viewmModel.rollCount,
+        onRollClick = {viewmModel.roll()},
+        onResetClick = {viewmModel.reset()}
     )
 }
 
 @Composable
-fun DiceContent(dieValue: Int, isLoading: Boolean, rollCount: Int, onRollClick: () -> Unit, onResetClick: () -> Unit) {
-    Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)){
-        Text("Dice Value:$dieValue")
-        Text("You have rolled $rollCount times")
-        if (isLoading){
-            CircularProgressIndicator()
-
-        }else{
-            Button(onClick = onRollClick) { Text("Roll") }
-            Button(onClick = onResetClick) { Text("Reset") }
+fun DiceContent(uiState: DiceUiState, rollCount:Int, onRollClick:()-> Unit,onResetClick:()-> Unit){
+    Column(modifier = Modifier.padding(16.dp), Arrangement.spacedBy(6.dp)) {
+        Text("Roll$rollCount")
+        when(uiState){
+            is DiceUiState.Loading-> CircularProgressIndicator()
+            is DiceUiState.Success->{
+                Text("Die:${uiState.dieValue}")
+                Button(onClick = onRollClick) {Text("Roll") }
+                Button(onClick = onResetClick) {Text("Reset") }
+            }
+            is DiceUiState.Error->{
+                Text(uiState.message)
+                Button(onClick = onRollClick) {Text("Try again") }
+            }
         }
-
-
 
     }
 }
-
-
-
-
-
-
-
-
