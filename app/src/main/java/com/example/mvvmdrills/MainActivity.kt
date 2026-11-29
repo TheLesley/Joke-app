@@ -21,7 +21,7 @@ class MainActivity : ComponentActivity() {
             MVVMDrillsTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                     Box(modifier = Modifier.padding(innerPadding)) {
-                        JokeScreen()
+                        AdviceScreen()
                     }
                 }
             }
